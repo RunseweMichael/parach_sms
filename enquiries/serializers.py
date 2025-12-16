@@ -104,36 +104,108 @@ class EnquirySerializer(serializers.ModelSerializer):
         )
 
         html_message = f"""
-        <html>
-        <body style="font-family: Arial, sans-serif; background-color:#f8f9fa; padding:20px;">
-            <div style="max-width:600px; margin:auto; background:white; padding:25px; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.1);">
-                <h2 style="color:#0066cc;">Thank you for your enquiry, {enquiry.name}!</h2>
-                <p>
-                    We’ve received your enquiry about the <strong>{enquiry.course}</strong> course.
-                    One of our team members will contact you soon with more details.
-                </p>
-                <p style="background:#f1f1f1; padding:10px; border-radius:5px;">
-                    <strong>Your Message:</strong><br>
-                    {enquiry.message}
-                <p>
-                    If you have any urgent inquiries, please do not hesitate to reply to this email or contact us via phone at 
-                    <a href="tel:+2347055247562">+234 705 524 7562</a> or via WhatsApp: 
-                    <a href="https://wa.me/message/UJKCEH4WSDYFL1" target="_blank" rel="noopener">Chat with us on WhatsApp</a>.
-                </p>
-                <p>
-                    You can also download our Price List here: 
-                    <a href="https://parachictacademy.com.ng/wp-content/uploads/2025/07/Tech-schools-in-Ibadan_Parach-Course-List.pdf" target="_blank" rel="noopener">Download Our Price List</a>.
-                </p>
-                <hr>
-                <p style="font-size:13px; color:#555;">
-                    Best regards,<br>
-                    <strong>The Parach Team</strong><br>
-                    <a href="mailto:{settings.DEFAULT_FROM_EMAIL}">{settings.DEFAULT_FROM_EMAIL}</a>
-                </p>
-            </div>
-        </body>
-        </html>
-        """
+<!DOCTYPE html>
+<html lang="en" style="margin:0; padding:0;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thank You for Your Enquiry</title>
+</head>
+
+<body style="font-family:Arial, sans-serif; background:#f5f7fa; padding:0; margin:0;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="padding:40px 0;">
+        <tr>
+            <td align="center">
+                <table width="600" cellpadding="0" cellspacing="0"
+                       style="background:#ffffff; border-radius:12px; overflow:hidden; box-shadow:0 4px 15px rgba(0,0,0,0.1);">
+
+                    <!-- Header -->
+                    <tr>
+                        <td style="background:#1e293b; padding:30px 20px; text-align:center;">
+                            <img src="https://parachictacademy.com.ng/wp-content/uploads/2019/08/Parach-computers-ibadan-logo-1-e1565984209812.png"
+                                 alt="Parach ICT Academy"
+                                 style="max-width:180px; height:auto; margin-bottom:15px;">
+                            <h2 style="color:#ffffff; margin:0; font-size:22px;">
+                                Thank You for Your Enquiry!
+                            </h2>
+                        </td>
+                    </tr>
+
+                    <!-- Body -->
+                    <tr>
+                        <td style="padding:30px;">
+                            <p style="font-size:15px; color:#444;">
+                                Hello <strong>{enquiry.name}</strong>,
+                            </p>
+
+                            <p style="font-size:15px; color:#555; line-height:1.6;">
+                                Thank you for reaching out to <strong>Parach ICT Academy</strong>.
+                                We’ve received your enquiry about the
+                                <strong>{enquiry.course}</strong> course.
+                            </p>
+
+                            <p style="font-size:15px; color:#555; line-height:1.6;">
+                                One of our team members will contact you shortly with more details.
+                            </p>
+
+                            <!-- User Message Box -->
+                            <div style="background:#f8fafc; border-left:4px solid #3b82f6; padding:15px; margin:25px 0; border-radius:6px;">
+                                <p style="margin:0 0 8px 0; font-size:14px; color:#333; font-weight:bold;">
+                                    📝 Your Message
+                                </p>
+                                <p style="margin:0; font-size:14px; color:#555; line-height:1.6;">
+                                    {enquiry.message}
+                                </p>
+                            </div>
+
+                            <!-- CTA Button -->
+                            <div style="text-align:center; margin:30px 0;">
+                                <a href="https://parachictacademy.com.ng/wp-content/uploads/2025/07/Tech-schools-in-Ibadan_Parach-Course-List.pdf"
+                                   style="background:#3b82f6; color:#ffffff; text-decoration:none;
+                                          padding:14px 28px; border-radius:6px;
+                                          display:inline-block; font-weight:bold; font-size:15px;">
+                                    📄 Download Course List & Pricing
+                                </a>
+                            </div>
+
+                            <!-- Contact Info -->
+                            <div style="background:#f8fafc; border-left:4px solid #3b82f6; padding:15px; margin:20px 0; border-radius:6px;">
+                                <p style="margin:0 0 10px 0; font-size:15px; color:#333; font-weight:bold;">
+                                    📞 Need Urgent Assistance?
+                                </p>
+                                <ul style="font-size:14px; color:#555; line-height:1.8; margin:0; padding-left:20px;">
+                                    <li>Call: <a href="tel:+2347055247562" style="color:#3b82f6; text-decoration:none;">+234 705 524 7562</a></li>
+                                    <li>WhatsApp: <a href="https://wa.me/message/UJKCEH4WSDYFL1" style="color:#3b82f6; text-decoration:none;" target="_blank">Chat with us</a></li>
+                                    <li>Email: <a href="mailto:{settings.DEFAULT_FROM_EMAIL}" style="color:#3b82f6; text-decoration:none;">{settings.DEFAULT_FROM_EMAIL}</a></li>
+                                </ul>
+                            </div>
+
+                            <p style="font-size:15px; color:#555; margin-top:25px;">
+                                Best regards,<br>
+                                <strong>The Parach ICT Academy Team</strong>
+                            </p>
+                        </td>
+                    </tr>
+
+                    <!-- Footer -->
+                    <tr>
+                        <td style="background:#f0f3f8; padding:20px; text-align:center;">
+                            <p style="margin:0; font-size:13px; color:#7a7a7a;">
+                                Parach ICT Academy
+                            </p>
+                            <p style="margin:5px 0 0 0; font-size:12px; color:#999;">
+                                Building Tech Skills for Tomorrow
+                            </p>
+                        </td>
+                    </tr>
+
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>
+"""
 
         try:
             send_mail(

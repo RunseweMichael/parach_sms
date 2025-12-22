@@ -20,4 +20,5 @@ urlpatterns = [
     path('get_balance/', views.get_balance, name='get_balance'),
     path('student-transactions/', views.StudentTransactionListView.as_view(), name='student-transactions'),   
     path('download/<str:reference>/', views.download_receipt, name='download_receipt'),
+    path('admin-payment-adjustment/', views.admin_payment_adjustment, name='admin-payment-adjustment'),
 ]

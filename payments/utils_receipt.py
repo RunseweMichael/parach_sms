@@ -189,11 +189,8 @@ def generate_receipt_pdf(transaction):
         ["Transaction Reference:", transaction.reference],
         ["Amount Paid:", f"₦{Decimal(transaction.amount):,.2f}"],
         ["Payment Status:", str(transaction.status).title()],
-        # ["Date & Time:", (transaction.paid_at or timezone.now()).strftime("%d/%m/%Y, %H:%M:%S")],
+        
     ]
-
-    if getattr(transaction.user, "next_due_date", None):
-        data.append(["Next Due Date:", transaction.user.next_due_date.strftime("%d/%m/%Y")])
 
     if discount > 0:
         data.append(["Discount Applied:", f"₦{discount:,.2f}"])

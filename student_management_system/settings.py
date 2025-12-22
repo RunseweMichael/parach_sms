@@ -29,9 +29,6 @@ DEBUG = True
 ALLOWED_HOSTS = [
     "mike96.pythonanywhere.com",
     "parach-sms.vercel.app",
-    "parachsms.vercel.app",
-    "student-management-system-one-sandy.vercel.app",
-    'parachsms.pythonanywhere.com',
     'localhost',
     '127.0.0.1',
     ]
@@ -94,12 +91,8 @@ LOGGING = {
 }
 
 CORS_ALLOWED_ORIGINS = [
-    # Change this to the frontend URL
     "https://parach-sms.vercel.app",
     "http://localhost:5173",
-    "https://parachsms.vercel.app",
-    "http://localhost:5174",
-    "https://student-management-system-one-sandy.vercel.app",
 ]
 
 CORS_ALLOW_ALL_HEADERS = True
@@ -109,8 +102,6 @@ CORS_ALLOW_ALL_METHODS = True
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = [
     "https://parach-sms.vercel.app",
-    "https://parachsms.vercel.app",
-    "https://student-management-system-one-sandy.vercel.app",
 ]
 
 AUTH_USER_MODEL = 'students.CustomUser'
@@ -248,8 +239,8 @@ import os
 from decouple import config
 from django.conf import settings
 
-PAYSTACK_SECRET_KEY = config('PAYSTACK_SECRET_KEY', default='sk_test_xxx')
-PAYSTACK_PUBLIC_KEY = config('PAYSTACK_PUBLIC_KEY', default='pk_test_xxx')
+PAYSTACK_SECRET_KEY = config('PAYSTACK_SECRET_KEY')
+PAYSTACK_PUBLIC_KEY = config('PAYSTACK_PUBLIC_KEY')
 PAYSTACK_BASE_URL = getattr(settings, "PAYSTACK_BASE_URL", "https://api.paystack.co")
 
 FRONTEND_URL = config('FRONTEND_URL', default='https://parach-sms.vercel.app/')

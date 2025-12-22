@@ -54,6 +54,14 @@ def parse_metadata(metadata):
 # ==========================================================
 # USERS (STUDENTS) VIEWSET
 # ==========================================================
+from rest_framework import viewsets, status
+from rest_framework.response import Response
+from rest_framework.permissions import IsAdminUser
+from django.db import transaction as db_transaction
+from decimal import Decimal
+from django.utils import timezone
+import uuid
+
 class UserViewSet(viewsets.ModelViewSet):
     queryset = CustomUser.objects.all()
     serializer_class = UserSerializer
@@ -88,6 +96,89 @@ class UserViewSet(viewsets.ModelViewSet):
             'failed_payments': failed,
             'total_transactions': transactions.count(),
         })
+
+    def update(self, request, *args, **kwargs):
+        """Override update to handle admin payment adjustments"""
+        instance = self.get_object()
+        old_amount_paid = Decimal(str(instance.amount_paid or 0))
+        
+        # Get the serializer and validate
+        serializer = self.get_serializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        
+        # Check if amount_paid is being changed
+        new_amount_paid = request.data.get('amount_paid')
+        course_changed = request.data.get('course') and str(request.data.get('course')) != str(instance.course_id)
+        
+        # Use atomic transaction to ensure data consistency
+        with db_transaction.atomic():
+            # If course is changing, reset payment data
+            if course_changed:
+                new_course_id = request.data.get('course')
+                from courses.models import Course
+                new_course = Course.objects.get(id=new_course_id)
+                
+                # Reset payment information
+                instance.amount_paid = Decimal('0.00')
+                instance.amount_owed = Decimal(str(new_course.price))
+                instance.discounted_price = None
+                instance.course_id = new_course_id
+                instance.save()
+                
+                return Response({
+                    'success': True,
+                    'warning': 'Course changed. Payment information has been reset.',
+                    'data': serializer.data
+                })
+            
+            # If amount_paid is being changed by admin
+            if new_amount_paid is not None and request.user.is_staff:
+                new_amount_paid = Decimal(str(new_amount_paid))
+                payment_difference = new_amount_paid - old_amount_paid
+                
+                # Only create transaction if there's a difference
+                if payment_difference != 0:
+                    from payments.models import Transaction
+                    
+                    # Create admin adjustment transaction
+                    reference = f"ADMIN_ADJ_{uuid.uuid4().hex[:12].upper()}"
+                    Transaction.objects.create(
+                        user=instance,
+                        course=instance.course,
+                        reference=reference,
+                        email=instance.email,
+                        amount=abs(payment_difference),
+                        status='success',
+                        paid_at=timezone.now(),
+                        channel='admin_adjustment',
+                        metadata={
+                            'adjusted_by': request.user.email,
+                            'adjustment_type': 'increase' if payment_difference > 0 else 'decrease',
+                            'old_amount': float(old_amount_paid),
+                            'new_amount': float(new_amount_paid),
+                            'note': 'Admin manual adjustment'
+                        }
+                    )
+                    
+                    # Recalculate totals from transactions
+                    from django.db.models import Sum
+                    total_paid = Transaction.objects.filter(
+                        user=instance,
+                        status='success',
+                        course=instance.course
+                    ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+                    
+                    # Update user amounts
+                    course_price = Decimal(str(instance.course.price))
+                    discounted_price = Decimal(str(instance.discounted_price)) if instance.discounted_price else course_price
+                    
+                    instance.amount_paid = total_paid
+                    instance.amount_owed = max(Decimal('0.00'), discounted_price - total_paid)
+            
+            # Save the instance
+            self.perform_update(serializer)
+        
+        return Response(serializer.data)
 
 
 # ==========================================================
@@ -665,3 +756,94 @@ def download_receipt(request, reference):
 
     except PaymentReceipt.DoesNotExist:
         raise Http404("Receipt not found")
+
+
+
+
+
+
+# Add this to your payments/views.py
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_payment_adjustment(request):
+    """
+    Allow admin to manually adjust student payments.
+    This creates a transaction record to maintain payment history.
+    """
+    try:
+        user_id = request.data.get('user_id')
+        adjustment_amount = request.data.get('amount')
+        note = request.data.get('note', 'Admin manual adjustment')
+        
+        if not user_id or adjustment_amount is None:
+            return Response({
+                'error': 'user_id and amount are required'
+            }, status=400)
+        
+        try:
+            adjustment_amount = Decimal(str(adjustment_amount))
+        except (InvalidOperation, TypeError):
+            return Response({'error': 'Invalid amount'}, status=400)
+        
+        user = CustomUser.objects.get(id=user_id)
+        
+        if not user.course:
+            return Response({'error': 'User has no assigned course'}, status=400)
+        
+        # Create admin adjustment transaction
+        reference = f"ADMIN_ADJ_{uuid.uuid4().hex[:12].upper()}"
+        
+        with db_transaction.atomic():
+            transaction = Transaction.objects.create(
+                user=user,
+                course=user.course,
+                reference=reference,
+                email=user.email,
+                amount=adjustment_amount,
+                status='success',
+                paid_at=timezone.now(),
+                channel='admin_adjustment',
+                metadata={
+                    'adjusted_by': request.user.email,
+                    'adjusted_by_id': request.user.id,
+                    'note': note,
+                    'adjustment_date': timezone.now().isoformat()
+                }
+            )
+            
+            # Recalculate totals from ALL transactions
+            total_paid = Transaction.objects.filter(
+                user=user,
+                status='success',
+                course=user.course
+            ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+            
+            # Update user amounts
+            course_price = Decimal(str(user.course.price))
+            discounted_price = Decimal(str(user.discounted_price)) if user.discounted_price else course_price
+            
+            user.amount_paid = total_paid
+            user.amount_owed = max(Decimal('0.00'), discounted_price - total_paid)
+            user.next_due_date = timezone.now().date() + timezone.timedelta(days=30)
+            user.save(update_fields=['amount_paid', 'amount_owed', 'next_due_date'])
+            
+            # Generate receipt for the adjustment
+            generate_receipt_pdf(transaction)
+        
+        return Response({
+            'success': True,
+            'message': f'Payment adjustment of ₦{float(adjustment_amount):,.2f} recorded successfully',
+            'transaction_reference': reference,
+            'new_amount_paid': float(user.amount_paid),
+            'new_amount_owed': float(user.amount_owed)
+        })
+        
+    except CustomUser.DoesNotExist:
+        return Response({'error': 'User not found'}, status=404)
+    except Exception as e:
+        import traceback
+        print("🔥 Admin Adjustment Error:", traceback.format_exc())
+        return Response({'error': str(e)}, status=500)
+
+

@@ -85,13 +85,27 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 class UserProfileSerializer(serializers.ModelSerializer):
     """Serializer for user management including staff roles"""
     certificates = CertificateSerializer(many=True, read_only=True)
-    course = CourseSerializer(read_only=True)
+    
+    # ✅ FIXED: Allow writing course ID, but read full course details
+    course = serializers.PrimaryKeyRelatedField(
+        queryset=Courses.objects.all(),
+        required=False,
+        allow_null=True
+    )
+    course_details = CourseSerializer(source='course', read_only=True)
     course_name = serializers.CharField(source='course.course_name', read_only=True)
+    
     amount_owed = serializers.SerializerMethodField()
     center = serializers.ChoiceField(choices=CustomUser.CENTER_CHOICES)
-    amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2, coerce_to_string=False)
-
     
+    # ✅ Allow amount_paid to be written (for manual updates via admin)
+    amount_paid = serializers.DecimalField(
+        max_digits=10, 
+        decimal_places=2, 
+        coerce_to_string=False,
+        required=False
+    )
+
     class Meta:
         model = CustomUser
         fields = [
@@ -105,6 +119,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'address',
             'birth_date',
             'course',
+            'course_details',  # ✅ Added for reading full course data
             'center',
             'course_name',
             'amount_paid',
@@ -112,7 +127,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'next_due_date',
             'is_active',
             'is_staff',
-            'is_staff_admin',  # ✅ Include this
+            'is_staff_admin',
             'is_superadmin',
             'registration_date',
             'discounted_price',
@@ -123,6 +138,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'id',
             'registration_date',
             'amount_owed',
+            'course_details',  # ✅ Read-only detailed course info
         ]
         
     def get_amount_owed(self, obj):

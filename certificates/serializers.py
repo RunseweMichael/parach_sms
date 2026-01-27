@@ -7,6 +7,7 @@ class CertificateSerializer(serializers.ModelSerializer):
     course_name = serializers.SerializerMethodField(read_only=True)
     certificate_file = serializers.SerializerMethodField()
     amount_owed = serializers.SerializerMethodField(read_only=True)
+    issue_date = serializers.DateTimeField(required=False, allow_null=True)
 
     class Meta:
         model = Certificate

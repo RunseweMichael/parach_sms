@@ -8,6 +8,8 @@ from .views import (
     export_data,
     toggle_staff_role,
     notify_defaulters,
+    delete_staff_user,
+    list_staff_users,
 )
 from . import views
 
@@ -23,4 +25,7 @@ urlpatterns = [
     path('toggle-staff-role/', toggle_staff_role, name='toggle-staff-role'),
     path('paginated-users/', views.paginated_users, name='paginated-users'),
     path("notify_defaulters/", notify_defaulters, name="notify_defaulters"),
+    path("create-user/", views.create_user, name="create-user"),
+    path("users/<int:user_id>/delete/", delete_staff_user),
+    path("staff/", list_staff_users),
 ]

@@ -69,6 +69,7 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     is_superadmin = models.BooleanField(default=False)
     is_staff_admin = models.BooleanField(default=False)
     is_staff = models.BooleanField(default=False)
+    is_assistant = models.BooleanField(default=False)
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = []

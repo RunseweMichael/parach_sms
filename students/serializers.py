@@ -87,12 +87,16 @@ class UserProfileSerializer(serializers.ModelSerializer):
     certificates = CertificateSerializer(many=True, read_only=True)
     
     # ✅ FIXED: Allow writing course ID, but read full course details
-    course = serializers.PrimaryKeyRelatedField(
+    course = CourseSerializer(read_only=True)
+
+    # ✅ WRITE: course ID
+    course_id = serializers.PrimaryKeyRelatedField(
+        source="course",
         queryset=Courses.objects.all(),
+        write_only=True,
         required=False,
         allow_null=True
     )
-    course_details = CourseSerializer(source='course', read_only=True)
     course_name = serializers.CharField(source='course.course_name', read_only=True)
     
     amount_owed = serializers.SerializerMethodField()
@@ -119,7 +123,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'address',
             'birth_date',
             'course',
-            'course_details',  # ✅ Added for reading full course data
+            'course_id',  # ✅ Added for writing course ID
             'center',
             'course_name',
             'amount_paid',
@@ -133,12 +137,12 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'discounted_price',
             'certificates',
             "has_used_coupon",
+            'is_assistant',
         ]
         read_only_fields = [
             'id',
             'registration_date',
             'amount_owed',
-            'course_details',  # ✅ Read-only detailed course info
         ]
         
     def get_amount_owed(self, obj):
@@ -200,6 +204,7 @@ class UserProfileDetailSerializer(serializers.ModelSerializer):
             'is_staff_admin',
             'is_superadmin',
             'registration_date',
+            'is_assistant',
         ]
         read_only_fields = ['id', 'registration_date']
 

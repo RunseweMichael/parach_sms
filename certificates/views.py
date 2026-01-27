@@ -9,6 +9,7 @@ from django.core.files import File
 import logging
 from django.conf import settings
 from django.core.mail import send_mail
+from django.utils import timezone
 
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,11 @@ class CertificateViewSet(viewsets.ModelViewSet):
 
             # ✅ Generate certificate image (now includes skills)
             try:
+
+                certificate.issue_date = timezone.now()
+                certificate.is_approved = True
+                certificate.save(update_fields=["issue_date", "is_approved"])
+
                 cert_path = generate_certificate_image(
                     student=certificate.student,
                     course_name=course.course_name,
@@ -97,7 +103,6 @@ class CertificateViewSet(viewsets.ModelViewSet):
                 # ✉️ Email to Student (HTML)
                 try:
                     from django.template.loader import render_to_string
-                    from django.utils import timezone
                 
                     context = {
                         "name": student.name or student.email,

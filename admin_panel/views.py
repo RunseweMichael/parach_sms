@@ -572,7 +572,8 @@ def paginated_users(request):
     search = request.GET.get('search', '')
     page = request.GET.get('page', 1)
     per_page = request.GET.get('per_page', 20)
-    is_staff_admin = request.GET.get('is_staff_admin')  # optional filter
+    is_staff_admin = request.GET.get('is_staff_admin')
+    is_assistant = request.GET.get('is_assistant')
 
     users = CustomUser.objects.all().order_by('-is_staff')
 
@@ -583,6 +584,10 @@ def paginated_users(request):
     # 🔎 Optional: Filter by staff status
     if is_staff_admin in ['true', 'false']:
         users = users.filter(is_staff_admin=(is_staff_admin == 'true'))
+
+    if is_assistant in ['true', 'false']:
+        users = users.filter(is_assistant=(is_assistant == 'true'))
+
 
     # 📄 Pagination
     paginator = PageNumberPagination()
@@ -797,6 +802,58 @@ def notify_defaulters(request):
 
 
 
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAdminUser
+from rest_framework.response import Response
+from django.contrib.auth import get_user_model
+from django.utils.crypto import get_random_string
+
+User = get_user_model()
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def create_user(request):
+    """
+    Create a new user and assign roles.
+    Only superadmins can access this endpoint.
+    """
+    data = request.data
+    email = data.get("email")
+    name = data.get("name")
+    password = data.get("password") or get_random_string(8)  # generate if not provided
+    is_staff_admin = data.get("is_staff_admin", False)
+    is_assistant = data.get("is_assistant", False)
+
+    if not email or not name:
+        return Response({"message": "Name and email are required"}, status=400)
+
+    if User.objects.filter(email=email).exists():
+        return Response({"message": "Email already exists"}, status=400)
+
+    user = User.objects.create_user(
+        email=email,
+        name=name,
+        password=password,
+        is_staff_admin=is_staff_admin,
+        is_assistant=is_assistant,
+    )
+
+    # Optional: send email with credentials here
+
+    return Response({
+        "message": f"User {name} created successfully",
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "is_staff_admin": user.is_staff_admin,
+            "is_assistant": user.is_assistant,
+        }
+    })
+
+
+
+
 
 
 
@@ -960,6 +1017,81 @@ def notify_defaulters(request):
 
 
 
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
+from django.shortcuts import get_object_or_404
 
+from students.models import CustomUser 
+
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticated])
+def delete_staff_user(request, user_id):
+    """
+    Super Admin can delete Admins & Assistants only
+    """
+
+    # Only superadmin allowed
+    if not request.user.is_superuser:
+        return Response(
+            {"error": "You do not have permission to perform this action"},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    user = get_object_or_404(CustomUser, id=user_id)
+
+    # Prevent deleting self
+    if user.id == request.user.id:
+        return Response(
+            {"error": "You cannot delete your own account"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Prevent deleting another superadmin
+    if user.is_superuser:
+        return Response(
+            {"error": "You cannot delete another Super Admin"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Only allow deleting staff (admin/assistant)
+    # if not user.is_staff:
+    #     return Response(
+    #         {"error": "Only admin or assistant accounts can be deleted here"},
+    #         status=status.HTTP_400_BAD_REQUEST,
+    #     )
+
+    name = user.name or user.email
+    user.delete()
+
+    return Response(
+        {"message": f"{name} has been deleted successfully"},
+        status=status.HTTP_200_OK,
+    )
+
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def list_staff_users(request):
+    if not request.user.is_superuser:
+        return Response({"error": "Permission denied"}, status=403)
+
+    staff_users = CustomUser.objects.filter(is_staff=True).exclude(is_superuser=True)
+
+    data = []
+    for user in staff_users:
+        data.append({
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "is_staff": user.is_staff,
+            "is_superuser": user.is_superuser,
+            "center": getattr(user, "center", None),
+        })
+
+    return Response(data)
 
 

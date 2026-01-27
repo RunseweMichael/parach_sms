@@ -21,7 +21,7 @@ class Certificate(models.Model):
         null=True, 
         blank=True
     )
-    issue_date = models.DateField(default=timezone.now)
+    issue_date = models.DateTimeField(null=True, blank=True)
     is_approved = models.BooleanField(default=False)
     certificate_file = models.FileField(upload_to="certificates/", blank=True, null=True)
     certificate_number = models.CharField(max_length=50, blank=True, unique=True)

@@ -216,26 +216,26 @@ def get_balance(request):
 
     course_price = Decimal(str(user.course.price))
     
-    # ✅ Compute total paid dynamically - ONLY for current course
+    # Compute total paid dynamically - ONLY for current course
     total_paid = Transaction.objects.filter(
         user=user, 
         status='success',
-        course=user.course  # ✅ Filter by current course
+        course=user.course  # Filter by current course
     ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
 
-    # ✅ Get current discounted price (accumulated from all coupons)
+    # Get current discounted price (accumulated from all coupons)
     if user.discounted_price:
         discounted_price = Decimal(str(user.discounted_price))
     else:
         discounted_price = course_price
     
-    # ✅ Calculate total discount applied
+    # Calculate total discount applied
     total_discount = course_price - discounted_price
 
-    # ✅ Calculate amount_owed based on discounted_price
+    # Calculate amount_owed based on discounted_price
     amount_owed = max(Decimal('0.00'), discounted_price - total_paid)
 
-    # Dynamic minimum payment (based on discounted price if applicable)
+    # Dynamic minimum payment (based on discounted price if applicable).
     min_payment = discounted_price * (Decimal('0.3') if discounted_price < 200000 else Decimal('0.4'))
 
     return Response({
@@ -764,6 +764,21 @@ def download_receipt(request, reference):
 
 # Add this to your payments/views.py
 
+# Add this enhanced version to your payments/views.py
+# This includes better error logging and validation
+
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAdminUser
+from rest_framework.response import Response
+from django.db import transaction as db_transaction
+from decimal import Decimal, InvalidOperation
+from django.utils import timezone
+import uuid
+import logging
+from django.db.models import Sum
+
+logger = logging.getLogger(__name__)
+
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def admin_payment_adjustment(request):
@@ -772,29 +787,69 @@ def admin_payment_adjustment(request):
     This creates a transaction record to maintain payment history.
     """
     try:
+        # Enhanced logging
+        logger.info(f"Payment adjustment request from {request.user.email}")
+        logger.info(f"Request data: {request.data}")
+        
         user_id = request.data.get('user_id')
         adjustment_amount = request.data.get('amount')
         note = request.data.get('note', 'Admin manual adjustment')
         
-        if not user_id or adjustment_amount is None:
+        # Validation with detailed error messages
+        if not user_id:
+            logger.error("Missing user_id in request")
             return Response({
-                'error': 'user_id and amount are required'
+                'error': 'user_id is required',
+                'details': 'No user_id provided in request body'
             }, status=400)
         
+        if adjustment_amount is None:
+            logger.error("Missing amount in request")
+            return Response({
+                'error': 'amount is required',
+                'details': 'No amount provided in request body'
+            }, status=400)
+        
+        # Validate and convert amount
         try:
             adjustment_amount = Decimal(str(adjustment_amount))
-        except (InvalidOperation, TypeError):
-            return Response({'error': 'Invalid amount'}, status=400)
+            if adjustment_amount <= 0:
+                return Response({
+                    'error': 'Invalid amount',
+                    'details': 'Amount must be greater than 0'
+                }, status=400)
+        except (InvalidOperation, TypeError, ValueError) as e:
+            logger.error(f"Invalid amount format: {adjustment_amount} - {str(e)}")
+            return Response({
+                'error': 'Invalid amount format',
+                'details': f'Amount must be a valid number: {str(e)}'
+            }, status=400)
         
-        user = CustomUser.objects.get(id=user_id)
+        # Get user
+        try:
+            user = CustomUser.objects.get(id=user_id)
+            logger.info(f"Found user: {user.email}")
+        except CustomUser.DoesNotExist:
+            logger.error(f"User not found: {user_id}")
+            return Response({
+                'error': 'User not found',
+                'details': f'No user exists with ID {user_id}'
+            }, status=404)
         
+        # Validate user has a course
         if not user.course:
-            return Response({'error': 'User has no assigned course'}, status=400)
+            logger.error(f"User {user.email} has no assigned course")
+            return Response({
+                'error': 'User has no assigned course',
+                'details': 'Please assign a course to this student first'
+            }, status=400)
         
         # Create admin adjustment transaction
         reference = f"ADMIN_ADJ_{uuid.uuid4().hex[:12].upper()}"
+        logger.info(f"Creating transaction with reference: {reference}")
         
         with db_transaction.atomic():
+            # Create transaction
             transaction = Transaction.objects.create(
                 user=user,
                 course=user.course,
@@ -807,43 +862,71 @@ def admin_payment_adjustment(request):
                 metadata={
                     'adjusted_by': request.user.email,
                     'adjusted_by_id': request.user.id,
+                    'adjusted_by_name': request.user.name or request.user.username,
                     'note': note,
-                    'adjustment_date': timezone.now().isoformat()
+                    'adjustment_date': timezone.now().isoformat(),
+                    'original_amount_paid': float(user.amount_paid or 0),
+                    'original_amount_owed': float(user.amount_owed or 0),
                 }
             )
+            logger.info(f"Transaction created: {transaction.id}")
             
-            # Recalculate totals from ALL transactions
+            # Recalculate totals from ALL successful transactions for current course
             total_paid = Transaction.objects.filter(
                 user=user,
                 status='success',
                 course=user.course
             ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
             
+            logger.info(f"Total paid after adjustment: {total_paid}")
+            
             # Update user amounts
             course_price = Decimal(str(user.course.price))
             discounted_price = Decimal(str(user.discounted_price)) if user.discounted_price else course_price
+            
+            old_amount_paid = user.amount_paid
+            old_amount_owed = user.amount_owed
             
             user.amount_paid = total_paid
             user.amount_owed = max(Decimal('0.00'), discounted_price - total_paid)
             user.next_due_date = timezone.now().date() + timezone.timedelta(days=30)
             user.save(update_fields=['amount_paid', 'amount_owed', 'next_due_date'])
             
+            logger.info(f"User updated - Paid: {old_amount_paid} -> {user.amount_paid}, Owed: {old_amount_owed} -> {user.amount_owed}")
+            
             # Generate receipt for the adjustment
-            generate_receipt_pdf(transaction)
+            try:
+                generate_receipt_pdf(transaction)
+                logger.info("Receipt generated successfully")
+            except Exception as receipt_error:
+                logger.error(f"Failed to generate receipt: {str(receipt_error)}")
+                # Don't fail the whole transaction if receipt generation fails
         
         return Response({
             'success': True,
             'message': f'Payment adjustment of ₦{float(adjustment_amount):,.2f} recorded successfully',
             'transaction_reference': reference,
+            'previous_amount_paid': float(old_amount_paid or 0),
+            'previous_amount_owed': float(old_amount_owed or 0),
             'new_amount_paid': float(user.amount_paid),
-            'new_amount_owed': float(user.amount_owed)
+            'new_amount_owed': float(user.amount_owed),
+            'adjustment_amount': float(adjustment_amount),
         })
         
     except CustomUser.DoesNotExist:
-        return Response({'error': 'User not found'}, status=404)
+        logger.error(f"User not found: {user_id}")
+        return Response({
+            'error': 'User not found',
+            'details': f'No user with ID {user_id}'
+        }, status=404)
     except Exception as e:
         import traceback
-        print("🔥 Admin Adjustment Error:", traceback.format_exc())
-        return Response({'error': str(e)}, status=500)
-
-
+        error_trace = traceback.format_exc()
+        logger.error(f"Payment adjustment error: {str(e)}")
+        logger.error(f"Full traceback: {error_trace}")
+        
+        return Response({
+            'error': 'Internal server error',
+            'details': str(e),
+            'type': type(e).__name__
+        }, status=500)

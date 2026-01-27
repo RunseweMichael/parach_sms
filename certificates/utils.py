@@ -8,12 +8,8 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 def generate_certificate_image(student, course_name, issue_date, certificate_number, skills=None):
-    """
-    Dynamically generate a styled certificate image and save it to MEDIA_ROOT/certificates/.
-    Straight, uppercase gold-gradient name text. Pillow 10+ compatible. No cropping guaranteed.
-    """
     try:
-        # ✅ Paths
+        
         template_path = os.path.join(settings.MEDIA_ROOT, "certificate_templates", "certificate_template.jpg")
         output_dir = os.path.join(settings.MEDIA_ROOT, "certificates")
 
@@ -21,12 +17,12 @@ def generate_certificate_image(student, course_name, issue_date, certificate_num
             raise FileNotFoundError(f"Certificate template not found at {template_path}")
         os.makedirs(output_dir, exist_ok=True)
 
-        # ✅ Load template
+       
         img = Image.open(template_path).convert("RGBA")
         draw = ImageDraw.Draw(img)
         img_width, img_height = img.size
 
-        # ✅ Font setup
+       
         font_path = os.path.join(settings.BASE_DIR, "static", "fonts", "Montserrat-Bold.ttf")
         try:
             name_font = ImageFont.truetype(font_path, 150)
@@ -101,7 +97,8 @@ def generate_certificate_image(student, course_name, issue_date, certificate_num
         # 🟢 Optional skills
         if wrapped_skills_text:
             draw.multiline_text(
-                center_text(wrapped_skills_text, skills_font, 2250, multiline=True),
+                center_text(wrapped_skills_text, skills_font, 2400, multiline=True),
+                # 2300/2350???
                 wrapped_skills_text,
                 fill="#000000",
                 font=skills_font,

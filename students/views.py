@@ -105,7 +105,7 @@ class UserViewSet(viewsets.ModelViewSet):
             new_certificate = Certificate.objects.create(
                 student=user,
                 course=new_course,
-                issue_date=timezone.now().date(),
+                issue_date=timezone.now(),
                 is_approved=False  # Admin needs to approve
             )
             print(f"📜 Created new certificate {new_certificate.certificate_number} for {new_course.course_name}")
@@ -134,8 +134,8 @@ class UserViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
 
-        registration_date = timezone.now().date()
-        user.next_due_date = registration_date - timedelta(days=1)
+        # ✅ FIX: Use user.registration_date instead of creating new timezone.now()
+        user.next_due_date = user.registration_date.date() - timedelta(days=1)
         user.save(update_fields=['next_due_date'])
 
         otp = EmailOTP.generate_otp(user, purpose="email_verification")
@@ -416,3 +416,57 @@ class UserManagementViewSet(viewsets.ReadOnlyModelViewSet):
         
 
 
+
+
+
+
+
+
+
+
+
+
+
+# Manual Student Creation:
+# students/views.py
+import random
+import string
+from decimal import Decimal
+from rest_framework.views import APIView
+from rest_framework.permissions import IsAdminUser
+from rest_framework.response import Response
+from rest_framework import status
+from .serializers import UserRegistrationSerializer
+from .models import CustomUser
+
+class AdminAddStudentView(APIView):
+    """
+    Endpoint for admins to manually add a student
+    """
+    permission_classes = [IsAdminUser]
+
+    def post(self, request):
+        data = request.data.copy()
+
+        # Generate random password
+        password = ''.join(random.choices(string.ascii_letters + string.digits, k=8))
+        data['password'] = password
+
+        serializer = UserRegistrationSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+
+        # Save student
+        student = serializer.save()
+
+        # If course selected, set initial amount owed and next due date
+        if student.course:
+            student.amount_owed = student.course.price
+            student.amount_paid = Decimal('0.00')
+            student.next_due_date = None  # Or set default due date if needed
+            student.save(update_fields=['amount_owed', 'amount_paid', 'next_due_date'])
+
+        return Response({
+            "message": f"Student {student.name or student.email} added successfully",
+            "student_id": student.id,
+            "password": password
+        }, status=status.HTTP_201_CREATED)

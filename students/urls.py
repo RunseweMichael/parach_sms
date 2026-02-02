@@ -2,9 +2,10 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import (
     SendOTPView, VerifyOTPView, ResendOTPView,
-    UserViewSet, CustomAuthToken, UserProfileView, LogoutView, SendPasswordResetOTPView, ResetPasswordView
+    UserViewSet, CustomAuthToken, UserProfileView, LogoutView, SendPasswordResetOTPView, ResetPasswordView, AdminAddStudentView
 )
 from . import views
+
 
 # DRF router for user CRUD (registration, list, retrieve, update, delete)
 router = DefaultRouter()
@@ -31,4 +32,7 @@ urlpatterns = [
 
     # User CRUD via router
     path('', include(router.urls)),
+
+
+    path('admin/add-student/', AdminAddStudentView.as_view(), name='admin-add-student'),
 ]

@@ -7,6 +7,8 @@ from courses.models import Courses
 from courses.serializers import CourseSerializer
 from django.contrib.auth import authenticate
 User = get_user_model()
+from django.utils import timezone
+
 
 
 # -------------------------------
@@ -72,9 +74,14 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         user.set_password(validated_data['password'])
         user.save()
 
-        # Automatically create a certificate entry
+        # ✅ FIX: Use timezone.now() instead of timezone.now().date()
         if user.course:
-            Certificate.objects.create(student=user, course=user.course, is_approved=False)
+            Certificate.objects.create(
+                student=user, 
+                course=user.course, 
+                issue_date=timezone.now(),  # ✅ DateTimeField needs datetime, not date
+                is_approved=False
+            )
 
         return user
 

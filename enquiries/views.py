@@ -7,12 +7,34 @@ import requests
 from .models import Enquiry
 from .serializers import EnquirySerializer
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from django.db.models import Exists, OuterRef
+from students.models import CustomUser
+
 
 
 class EnquiryViewSet(viewsets.ModelViewSet):
     queryset = Enquiry.objects.all().order_by('-created_at')
     serializer_class = EnquirySerializer
     permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+
+        # Annotate enquiries with registration status
+        qs = qs.annotate(
+            has_registered=Exists(
+                CustomUser.objects.filter(email=OuterRef('email'))
+            )
+        )
+
+        # Optional query param filter
+        registered = self.request.query_params.get('registered')
+        if registered == 'true':
+            qs = qs.filter(has_registered=True)
+        elif registered == 'false':
+            qs = qs.filter(has_registered=False)
+
+        return qs
 
     def normalize_phone(self, number):
         """Convert phone number to international format (Nigeria example)."""

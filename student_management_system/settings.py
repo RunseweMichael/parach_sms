@@ -203,14 +203,14 @@ EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.gmail.com'
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
-EMAIL_HOST_USER = 'runsewemichael39@gmail.com'
-EMAIL_HOST_PASSWORD = 'jrmoiytqjvwmhejg'  #Developer's email password
-# EMAIL_HOST_USER = 'parachcomputers@gmail.com'
-# EMAIL_HOST_PASSWORD = 'jqsjnwqvmrlpzfoi'
+# EMAIL_HOST_USER = 'runsewemichael39@gmail.com'
+# EMAIL_HOST_PASSWORD = 'jrmoiytqjvwmhejg'  #Developer's email password
+EMAIL_HOST_USER = 'parachcomputers@gmail.com'
+EMAIL_HOST_PASSWORD = 'mgqiaxplmfafzxxr'
 
 DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
-ADMIN_EMAIL = 'runsewemichael39@gmail.com'  # where you want to receive notifications
-# ADMIN_EMAIL = 'parachcomputers@gmail.com'
+# ADMIN_EMAIL = 'runsewemichael39@gmail.com'  # where you want to receive notifications
+ADMIN_EMAIL = 'parachcomputers@gmail.com'
 
 
 

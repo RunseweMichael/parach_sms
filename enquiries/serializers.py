@@ -5,6 +5,7 @@ from .models import Enquiry
 
 
 class EnquirySerializer(serializers.ModelSerializer):
+    has_registered = serializers.BooleanField(read_only=True)
     class Meta:
         model = Enquiry
         fields = '__all__'

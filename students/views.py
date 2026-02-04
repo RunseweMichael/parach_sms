@@ -432,12 +432,18 @@ class UserManagementViewSet(viewsets.ReadOnlyModelViewSet):
 import random
 import string
 from decimal import Decimal
+from django.core.mail import send_mail
+from django.conf import settings
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework import status
 from .serializers import UserRegistrationSerializer
 from .models import CustomUser
+
+FRONTEND_URL = "https://parach-sms.vercel.app" 
+reset_link = f"{FRONTEND_URL}/forgot-password"
+
 
 class AdminAddStudentView(APIView):
     """
@@ -448,8 +454,10 @@ class AdminAddStudentView(APIView):
     def post(self, request):
         data = request.data.copy()
 
-        # Generate random password
-        password = ''.join(random.choices(string.ascii_letters + string.digits, k=8))
+        # Generate random password (temporary)
+        password = ''.join(
+            random.choices(string.ascii_letters + string.digits, k=8)
+        )
         data['password'] = password
 
         serializer = UserRegistrationSerializer(data=data)
@@ -458,15 +466,88 @@ class AdminAddStudentView(APIView):
         # Save student
         student = serializer.save()
 
-        # If course selected, set initial amount owed and next due date
+        # Set course billing info
         if student.course:
             student.amount_owed = student.course.price
             student.amount_paid = Decimal('0.00')
-            student.next_due_date = None  # Or set default due date if needed
-            student.save(update_fields=['amount_owed', 'amount_paid', 'next_due_date'])
+            student.next_due_date = None
+            student.save(
+                update_fields=[
+                    'amount_owed',
+                    'amount_paid',
+                    'next_due_date'
+                ]
+            )
 
-        return Response({
-            "message": f"Student {student.name or student.email} added successfully",
-            "student_id": student.id,
-            "password": password
-        }, status=status.HTTP_201_CREATED)
+        # Frontend reset password link
+        reset_link = f"{FRONTEND_URL}/forgot-password"
+
+        # 📧 Send welcome email
+        try:
+            send_mail(
+                subject="Welcome 🎉 Set Up Your Password",
+                message="Please use an email client that supports HTML.",
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[student.email],
+                html_message=self.build_email_html(student, reset_link),
+                fail_silently=False,
+            )
+        except Exception as e:
+            # Email failure should not block student creation
+            print("Email failed:", e)
+
+        return Response(
+            {
+                "message": f"Student {student.name or student.email} added successfully",
+                "student_id": student.id,
+                "password": password,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    def build_email_html(self, student, reset_link):
+        """HTML email template"""
+        return f"""
+        <div style="font-family: Arial, sans-serif; background:#f4f6f8; padding:30px;">
+          <div style="max-width:600px; margin:auto; background:#ffffff;
+                      padding:30px; border-radius:8px;">
+            
+            <h2 style="color:#333;">
+              Welcome, {student.name or 'Student'} 🎉
+            </h2>
+            
+            <p style="font-size:15px; color:#555;">
+              Your student account has been successfully created on our learning platform.
+            </p>
+
+            <p style="font-size:15px; color:#555;">
+              Click the button below to set your password and get started:
+            </p>
+
+            <div style="text-align:center; margin:30px 0;">
+              <a href="{reset_link}"
+                 style="
+                   background:#4CAF50;
+                   color:#ffffff;
+                   padding:14px 26px;
+                   text-decoration:none;
+                   font-weight:bold;
+                   border-radius:6px;
+                   display:inline-block;
+                 ">
+                Reset Password
+              </a>
+            </div>
+
+            <p style="font-size:14px; color:#777;">
+              If you did not expect this email, you can safely ignore it.
+            </p>
+
+            <hr style="border:none; border-top:1px solid #eee; margin:30px 0;">
+
+            <p style="font-size:13px; color:#999;">
+              © {2026} Parach ICT Academy • All rights reserved
+            </p>
+          </div>
+        </div>
+        """

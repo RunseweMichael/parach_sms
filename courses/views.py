@@ -8,7 +8,7 @@ from .serializers import TaskSerializer, TaskSubmissionSerializer
 
 
 class CourseViewSet(viewsets.ModelViewSet):
-    queryset = Courses.objects.prefetch_related('modules__lessons').all().order_by('-created_at')
+    queryset = Courses.objects.prefetch_related('modules__lessons').all().order_by('course_name')
     serializer_class = CourseSerializer
     permission_classes = [AllowAny]
     def get_serializer_class(self):

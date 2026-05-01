@@ -249,25 +249,82 @@ class ResendOTPView(APIView):
         return Response({"message": "New OTP sent successfully."})
 
 
+
+
 class CustomAuthToken(ObtainAuthToken):
     serializer_class = EmailAuthTokenSerializer
     permission_classes = [AllowAny]
 
     def post(self, request, *args, **kwargs):
-        serializer = self.serializer_class(data=request.data, context={'request': request})
+        serializer = self.serializer_class(
+            data=request.data,
+            context={'request': request}
+        )
         serializer.is_valid(raise_exception=True)
+
         user = serializer.validated_data['user']
+
         if not user.is_active:
             return Response(
                 {'error': 'User is not active, please verify your email'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        token, _ = Token.objects.get_or_create(user=user)
+
+        # 🔐 Generate OTP for login
+        otp = EmailOTP.generate_otp(user=user, purpose="login")
+        send_otp_email(user, otp)
+
         return Response({
-            'token': token.key,
-            'user_id': user.id,
-            'username': user.username
+            "message": "OTP sent to your email",
+            "user_id": user.id   # needed for next step
         })
+
+
+
+class VerifyLoginOTPView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        user_id = request.data.get("user_id")
+        code = request.data.get("code")
+
+        if not user_id or not code:
+            return Response(
+                {"error": "user_id and OTP are required"},
+                status=400
+            )
+
+        try:
+            user = User.objects.get(id=user_id)
+        except User.DoesNotExist:
+            return Response({"error": "User not found"}, status=404)
+
+        otp_obj = EmailOTP.objects.filter(
+            user=user,
+            code=code,
+            purpose="login",
+            is_used=False
+        ).first()
+
+        if not otp_obj:
+            return Response({"error": "Invalid OTP"}, status=400)
+
+        if otp_obj.is_expired():
+            return Response({"error": "OTP expired"}, status=400)
+
+        otp_obj.mark_as_used()
+
+        # ✅ NOW issue token
+        token, _ = Token.objects.get_or_create(user=user)
+
+        return Response({
+            "token": token.key,
+            "user_id": user.id,
+            "username": user.username
+        })
+
+
+
 
 
 class UserProfileView(APIView):

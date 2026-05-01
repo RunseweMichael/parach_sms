@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     SendOTPView, VerifyOTPView, ResendOTPView,
     UserViewSet, CustomAuthToken, UserProfileView, LogoutView, SendPasswordResetOTPView, ResetPasswordView, AdminAddStudentView
+    ,VerifyLoginOTPView
 )
 from . import views
 
@@ -21,6 +22,7 @@ urlpatterns = [
     # Authentication
     path('login/', CustomAuthToken.as_view(), name='login'),
     path('logout/', LogoutView.as_view(), name='logout'),
+    path('verify-login-otp/', VerifyLoginOTPView.as_view(), name='verify-login-otp'),
 
     # User profile
     path('me/', UserProfileView.as_view(), name='user-profile'),

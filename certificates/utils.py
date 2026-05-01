@@ -130,7 +130,9 @@ def generate_certificate_image(student, course_name, issue_date, certificate_num
         draw.text((date_x, date_y), date_text, fill="black", font=details_font)
 
         # ✅ Save output
-        filename = f"{student.username}_certificate_{certificate_number}.png"
+        from django.utils import timezone
+        timestamp = timezone.now().strftime("%Y%m%d%H%M%S")
+        filename = f"{student.username}_certificate_{certificate_number}_{timestamp}.png"
         output_path = os.path.join(output_dir, filename)
         img.save(output_path)
 

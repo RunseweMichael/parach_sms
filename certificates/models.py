@@ -6,6 +6,8 @@ from courses.models import Courses
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 import uuid
+import logging
+logger = logging.getLogger(__name__)
 
 
 class Certificate(models.Model):
@@ -46,3 +48,86 @@ class Certificate(models.Model):
     
     class Meta:
         ordering = ['-issue_date']
+
+
+
+
+
+
+
+
+
+
+
+# Add to certificates/models.py (below your existing Certificate model)
+
+from students.models import CustomUser
+from courses.models import Courses
+
+@receiver(post_save, sender=CustomUser)
+def regenerate_cert_on_student_change(sender, instance, **kwargs):
+    """Only regenerate if name-related fields changed."""
+    # Django doesn't give us old values in post_save,
+    # so we use update_fields to detect targeted saves
+    update_fields = kwargs.get("update_fields")
+    
+    # If update_fields is specified, only trigger on name fields
+    name_fields = {"name", "first_name", "last_name", "username"}
+    if update_fields and not name_fields.intersection(set(update_fields)):
+        return  # Not a name change, skip
+    
+    certs = Certificate.objects.filter(
+        student=instance,
+        is_approved=True,
+        is_obsolete=False
+    ).select_related("course")
+    
+    for cert in certs:
+        _regenerate_certificate(cert)
+
+
+@receiver(post_save, sender=Courses)
+def regenerate_cert_on_course_change(sender, instance, **kwargs):
+    """Only regenerate if course_name or skills changed."""
+    update_fields = kwargs.get("update_fields")
+    
+    cert_fields = {"course_name", "skills"}
+    if update_fields and not cert_fields.intersection(set(update_fields)):
+        return
+    
+    certs = Certificate.objects.filter(
+        course=instance,
+        is_approved=True,
+        is_obsolete=False
+    ).select_related("student")
+    
+    for cert in certs:
+        _regenerate_certificate(cert)
+
+
+# In _regenerate_certificate(), before calling generate_certificate_image:
+def _regenerate_certificate(cert):
+    from .utils import generate_certificate_image
+    import os
+    from django.conf import settings
+
+    # ✅ Delete old file from disk before regenerating
+    if cert.certificate_file:
+        old_path = os.path.join(settings.MEDIA_ROOT, cert.certificate_file.name)
+        if os.path.exists(old_path):
+            os.remove(old_path)
+            logger.info(f"Deleted old certificate file: {old_path}")
+
+    try:
+        cert_path = generate_certificate_image(
+            student=cert.student,
+            course_name=cert.course.course_name,
+            issue_date=cert.issue_date,
+            certificate_number=cert.certificate_number,
+            skills=cert.course.skills,
+        )
+        cert.certificate_file.name = cert_path
+        cert.save(update_fields=["certificate_file"])
+        logger.info(f"Auto-regenerated certificate {cert.certificate_number}")
+    except Exception as e:
+        logger.error(f"Failed to auto-regenerate certificate {cert.certificate_number}: {e}")

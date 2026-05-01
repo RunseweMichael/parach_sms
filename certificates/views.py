@@ -230,6 +230,54 @@ class CertificateViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
+    @action(detail=True, methods=["post"])
+    def regenerate(self, request, pk=None):
+        """Manually regenerate a certificate image. Admin only."""
+        if not request.user.is_staff:
+            return Response({"error": "Admin access required"}, status=status.HTTP_403_FORBIDDEN)
+    
+        try:
+            certificate = self.get_object()
+        
+            if not certificate.is_approved:
+                return Response(
+                    {"error": "Cannot regenerate an unapproved certificate."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+            if certificate.is_obsolete:
+                return Response(
+                    {"error": "Cannot regenerate an obsolete certificate."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+            cert_path = generate_certificate_image(
+                student=certificate.student,
+                course_name=certificate.course.course_name,
+                issue_date=certificate.issue_date,
+                certificate_number=certificate.certificate_number,
+                skills=certificate.course.skills,
+            )
+        
+            certificate.certificate_file.name = cert_path
+            certificate.save(update_fields=["certificate_file"])
+        
+            serializer = self.get_serializer(certificate)
+            return Response(
+                {
+                    "message": "Certificate regenerated successfully.",
+                    "certificate": serializer.data
+                },
+                status=status.HTTP_200_OK
+            )
+    
+        except Exception as e:
+            logger.error(f"Manual regeneration failed: {e}", exc_info=True)
+            return Response(
+                {"error": f"Regeneration failed: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
 
 
 
@@ -269,5 +317,11 @@ def verify_certificate(request):
         "certificate_number": certificate.certificate_number,
         "issued_on": certificate.issue_date,
     })
+
+
+
+
+
+
 
 

@@ -320,7 +320,8 @@ class VerifyLoginOTPView(APIView):
         return Response({
             "token": token.key,
             "user_id": user.id,
-            "username": user.username
+            "username": user.username,
+            "role": "admin" if user.is_staff or user.is_superuser else "student"
         })
 
 
@@ -503,15 +504,15 @@ reset_link = f"{FRONTEND_URL}/forgot-password"
 
 
 class AdminAddStudentView(APIView):
-    """
-    Endpoint for admins to manually add a student
-    """
     permission_classes = [IsAdminUser]
 
     def post(self, request):
         data = request.data.copy()
 
-        # Generate random password (temporary)
+        # Pull out legacy fields before passing to serializer
+        legacy_registration_date = data.pop('registration_date', None)
+        is_legacy = data.pop('is_legacy_student', False)
+
         password = ''.join(
             random.choices(string.ascii_letters + string.digits, k=8)
         )
@@ -519,27 +520,44 @@ class AdminAddStudentView(APIView):
 
         serializer = UserRegistrationSerializer(data=data)
         serializer.is_valid(raise_exception=True)
-
-        # Save student
         student = serializer.save()
+
+        # ✅ Backdate if this is a legacy student
+        if legacy_registration_date:
+            from django.utils.dateparse import parse_datetime, parse_date
+            from django.utils import timezone as tz
+            import datetime
+
+            parsed = parse_datetime(legacy_registration_date)
+            if not parsed:
+                # try date-only format e.g. "2023-05-10"
+                d = parse_date(legacy_registration_date)
+                if d:
+                    parsed = datetime.datetime.combine(d, datetime.time.min)
+                    parsed = tz.make_aware(parsed)
+
+            if parsed:
+                # bypass auto_now_add by using update() on queryset
+                type(student).objects.filter(pk=student.pk).update(
+                    registration_date=parsed,
+                    is_legacy_student=True
+                )
+                student.refresh_from_db()
+
+        elif is_legacy:
+            # No date given but flagged legacy — set flag only
+            type(student).objects.filter(pk=student.pk).update(is_legacy_student=True)
+            student.refresh_from_db()
 
         # Set course billing info
         if student.course:
             student.amount_owed = student.course.price
             student.amount_paid = Decimal('0.00')
             student.next_due_date = None
-            student.save(
-                update_fields=[
-                    'amount_owed',
-                    'amount_paid',
-                    'next_due_date'
-                ]
-            )
+            student.save(update_fields=['amount_owed', 'amount_paid', 'next_due_date'])
 
-        # Frontend reset password link
         reset_link = f"{FRONTEND_URL}/forgot-password"
 
-        # 📧 Send welcome email
         try:
             send_mail(
                 subject="Welcome 🎉 Set Up Your Password",
@@ -550,7 +568,6 @@ class AdminAddStudentView(APIView):
                 fail_silently=False,
             )
         except Exception as e:
-            # Email failure should not block student creation
             print("Email failed:", e)
 
         return Response(
@@ -558,6 +575,8 @@ class AdminAddStudentView(APIView):
                 "message": f"Student {student.name or student.email} added successfully",
                 "student_id": student.id,
                 "password": password,
+                "registration_date": student.registration_date,
+                "is_legacy_student": student.is_legacy_student,
             },
             status=status.HTTP_201_CREATED,
         )

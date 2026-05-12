@@ -82,7 +82,8 @@ class DashboardViewSet(viewsets.ViewSet):
             # This month stats
             current_month = timezone.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             new_students_this_month = students.filter(
-                registration_date__gte=current_month
+                registration_date__gte=current_month,
+                is_legacy_student=False   # ✅ don't count backdated legacy students
             ).count()
             
             certificates_this_month = certificates.filter(
@@ -119,7 +120,8 @@ class DashboardViewSet(viewsets.ViewSet):
         try:
             limit = int(request.query_params.get('limit', 10))
             students = CustomUser.objects.filter(
-                is_staff=False
+                is_staff=False,
+                is_legacy_student=False   # ✅ exclude legacy students
             ).order_by('-registration_date')[:limit]
             
             data = StudentStatsSerializer(students, many=True).data
@@ -144,6 +146,7 @@ class DashboardViewSet(viewsets.ViewSet):
             
             students = CustomUser.objects.filter(
                 is_staff=False,
+                is_legacy_student=False,   # ✅ exclude legacy
                 registration_date__gte=start_date
             )
             
@@ -483,7 +486,7 @@ def export_data(request):
             writer.writerow([
                 'ID', 'Username', 'Email', 'Course', 'Phone', 'Address',
                 'Amount Paid', 'Amount Owed', 'Next Due Date', 'Active',
-                'Registration Date'
+                'Registration Date', 'Legacy Student'
             ])
             
             students = CustomUser.objects.filter(is_staff=False).select_related('course')
@@ -499,7 +502,8 @@ def export_data(request):
                     student.amount_owed or 0,
                     student.next_due_date or '',
                     'Yes' if student.is_active else 'No',
-                    student.registration_date.strftime('%Y-%m-%d')
+                    student.registration_date.strftime('%Y-%m-%d'),
+                    'Yes' if student.is_legacy_student else 'No'
                 ])
         
         elif export_type == 'certificates':

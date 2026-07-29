@@ -10,6 +10,9 @@ from .views import (
     notify_defaulters,
     delete_staff_user,
     list_staff_users,
+    broadcast_sms,
+    broadcast_sms_history,
+    termii_balance,
 )
 from . import views
 
@@ -28,4 +31,7 @@ urlpatterns = [
     path("create-user/", views.create_user, name="create-user"),
     path("users/<int:user_id>/delete/", delete_staff_user),
     path("staff/", list_staff_users),
+    path('broadcast-sms/', broadcast_sms, name='broadcast_sms'),
+    path('broadcast-sms/history/', broadcast_sms_history, name='broadcast_sms_history'),
+    path('termii-balance/', termii_balance, name='termii_balance'),
 ]

@@ -248,6 +248,7 @@ FRONTEND_URL = config('FRONTEND_URL', default='https://parach-sms.vercel.app/')
 
 TERMII_API_KEY = "TLSRFdFLVgifWBQwMrTdQzykLCqAGKKhTOObsuiGYYusaKQuCOjjLwccOJmATm"    #Developer's account
 TERMII_BASE_URL = "https://v3.api.termii.com"
+TERMII_BALANCE_URL = "https://api.ng.termii.com/api/get-balance"
 
 
 

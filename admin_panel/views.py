@@ -800,6 +800,166 @@ def notify_defaulters(request):
 
 
 
+from django.core.cache import cache
+from .models import SMSBroadcast
+
+TERMII_BALANCE_URL = getattr(settings, "TERMII_BALANCE_URL", f"{TERMII_BASE_URL}/api/get-balance")
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsStaffOrSuperAdmin])
+def broadcast_sms(request):
+    """
+    Send an SMS to manually entered phone numbers (don't need to be registered students).
+    Body: { "phone_numbers": "08012345678, 07099887766" (or a list), "message": "..." }
+    """
+    data = request.data
+    raw_numbers = data.get("phone_numbers", [])
+    message = (data.get("message") or "").strip()
+
+    if not message:
+        return Response({"error": "Message body is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if isinstance(raw_numbers, str):
+        raw_numbers = [n.strip() for n in raw_numbers.split(",")]
+
+    if not raw_numbers:
+        return Response({"error": "No phone numbers provided."}, status=status.HTTP_400_BAD_REQUEST)
+
+    results = []
+    seen = set()
+
+    for raw in raw_numbers:
+        raw = (raw or "").strip()
+        if not raw:
+            continue
+
+        phone = normalize_phone(raw)
+        digits = phone.replace("+", "") if phone else ""
+
+        if not phone or len(digits) < 10 or len(digits) > 15:
+            results.append({"input": raw, "status": "skipped", "reason": "Invalid phone number"})
+            continue
+
+        if phone in seen:
+            results.append({"input": raw, "phone": phone, "status": "skipped", "reason": "Duplicate number"})
+            continue
+        seen.add(phone)
+
+        sms_payload = {
+            "to": phone,
+            "from": "ParachICT",
+            "sms": message,
+            "type": "plain",
+            "channel": "generic",
+            "api_key": TERMII_API_KEY,
+        }
+
+        try:
+            sms_response = requests.post(f"{TERMII_BASE_URL}/api/sms/send", json=sms_payload, timeout=10)
+            sms_data = sms_response.json()
+            ok = sms_response.status_code == 200 and (sms_data.get("message_id") or sms_data.get("code") == "ok")
+            results.append({
+                "input": raw,
+                "phone": phone,
+                "status": "sent" if ok else "failed",
+                "termii_response": sms_data,
+            })
+        except requests.RequestException as e:
+            results.append({"input": raw, "phone": phone, "status": "failed", "reason": str(e)})
+
+    sent_count = sum(1 for r in results if r["status"] == "sent")
+    failed_count = len(results) - sent_count
+
+    # ── Save a record so it shows up in the history list ──
+    broadcast = SMSBroadcast(
+        message=message,
+        sent_by=request.user,
+        recipient_count=len(results),
+        success_count=sent_count,
+        failed_count=failed_count,
+    )
+    broadcast.set_results(results)
+    broadcast.save()
+
+    # Balance changed — drop the cached value so the next balance check is fresh
+    cache.delete("termii_balance")
+
+    log_admin_activity(
+        admin=request.user,
+        action="CREATE",
+        model_name="SMSBroadcast",
+        object_id=broadcast.id,
+        description=f"Broadcast SMS sent to {sent_count} number(s)",
+        ip_address=get_client_ip(request),
+    )
+
+    return Response({
+        "message": f"Processed {len(results)} number(s), {sent_count} sent successfully.",
+        "broadcast_id": broadcast.id,
+        "results": results,
+    })
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStaffOrSuperAdmin])
+def broadcast_sms_history(request):
+    """List past SMS broadcasts, most recent first."""
+    page = int(request.GET.get("page", 1))
+    per_page = int(request.GET.get("per_page", 10))
+
+    qs = SMSBroadcast.objects.select_related("sent_by").all()
+    paginator = PageNumberPagination()
+    paginator.page_size = per_page
+    paginator.page_query_param = "page"
+    # Manually paginate since we're not using a queryset view
+    from django.core.paginator import Paginator as DjangoPaginator
+    django_paginator = DjangoPaginator(qs, per_page)
+    page_obj = django_paginator.get_page(page)
+
+    data = [{
+        "id": b.id,
+        "message": b.message,
+        "sent_by": b.sent_by.name if b.sent_by else "Unknown",
+        "recipient_count": b.recipient_count,
+        "success_count": b.success_count,
+        "failed_count": b.failed_count,
+        "created_at": b.created_at,
+    } for b in page_obj]
+
+    return Response({
+        "count": django_paginator.count,
+        "total_pages": django_paginator.num_pages,
+        "current_page": page,
+        "results": data,
+    })
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsStaffOrSuperAdmin])
+def termii_balance(request):
+    """Check remaining Termii SMS credit, cached briefly to avoid hammering the API."""
+    cached = cache.get("termii_balance")
+    if cached is not None:
+        return Response(cached)
+
+    try:
+        response = requests.get(
+            TERMII_BALANCE_URL,
+            params={"api_key": TERMII_API_KEY},
+            timeout=10,
+        )
+        response.raise_for_status()
+        data = response.json()
+        data["balance"] = float(data.get("balance", 0))
+        cache.set("termii_balance", data, timeout=20)
+        return Response(data)
+    except (requests.exceptions.RequestException, ValueError, TypeError) as e:
+        logger.error(f"Termii balance check failed: {e}")
+        return Response({"error": "Could not fetch balance", "detail": str(e)}, status=status.HTTP_502_BAD_GATEWAY)
+
+
+
 
 
 

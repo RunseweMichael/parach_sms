@@ -24,9 +24,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = 'django-insecure-)@4nowt0*vvb196nup3=crut!jkq+p4@)s4gb2vv=ng$+=t!p*'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = False
 
 ALLOWED_HOSTS = [
+    'studentmgt.whalesharkengineering.com.ng',
     "mike96.pythonanywhere.com",
     "parach-sms.vercel.app",
     'localhost',
@@ -246,7 +247,7 @@ PAYSTACK_BASE_URL = getattr(settings, "PAYSTACK_BASE_URL", "https://api.paystack
 FRONTEND_URL = config('FRONTEND_URL', default='https://parach-sms.vercel.app/')
 
 
-TERMII_API_KEY = "TLSRFdFLVgifWBQwMrTdQzykLCqAGKKhTOObsuiGYYusaKQuCOjjLwccOJmATm"    #Developer's account
+TERMII_API_KEY = "TLSRFdFLVgifWBQwMrTdQzykLCqAGKKhTOObsuiGYYusaKQuCOjjLwccOJmATm"    #Developer's Termii account(Change this to organization's when necessary)
 TERMII_BASE_URL = "https://v3.api.termii.com"
 TERMII_BALANCE_URL = "https://api.ng.termii.com/api/get-balance"
 

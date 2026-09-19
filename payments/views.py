@@ -930,3 +930,203 @@ def admin_payment_adjustment(request):
             'details': str(e),
             'type': type(e).__name__
         }, status=500)
+
+
+
+
+
+from .models import StudentDiscount
+from decimal import Decimal, ROUND_HALF_UP
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_apply_discount(request):
+    """
+    Admin gives a student a discount (percentage or fixed ₦ amount).
+    Lowers user.discounted_price and recalculates amount_owed.
+    """
+    user_id = request.data.get('user_id')
+    discount_type = request.data.get('discount_type')  # 'percent' | 'fixed'
+    note = (request.data.get('note') or '').strip()[:255]
+
+    if not user_id:
+        return Response({'error': 'user_id is required'}, status=400)
+    if discount_type not in ('percent', 'fixed'):
+        return Response({'error': "discount_type must be 'percent' or 'fixed'"}, status=400)
+
+    try:
+        value = Decimal(str(request.data.get('value')))
+    except (InvalidOperation, TypeError, ValueError):
+        return Response({'error': 'Invalid discount value'}, status=400)
+    if not value.is_finite() or value <= 0:
+        return Response({'error': 'Discount must be greater than 0'}, status=400)
+    if discount_type == 'percent' and value >= 100:
+        return Response({'error': 'Percentage must be less than 100'}, status=400)
+
+    cents = Decimal('0.01')
+
+    with db_transaction.atomic():
+        # Lock the row so a concurrent Paystack webhook can't interleave
+        try:
+            user = CustomUser.objects.select_for_update().get(id=user_id)
+        except CustomUser.DoesNotExist:
+            return Response({'error': 'User not found'}, status=404)
+
+        if not user.course:
+            return Response({'error': 'Student has no assigned course'}, status=400)
+    
+        if get_active_discount(user):
+            return Response({
+                'error': 'This student already has a discount applied. '
+                         'Remove it first if you need to change it.'
+            }, status=409)
+
+        course_price = Decimal(str(user.course.price))
+        current_price = Decimal(str(user.discounted_price)) if user.discounted_price else course_price
+
+        total_paid = Transaction.objects.filter(
+            user=user, status='success', course=user.course
+        ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+
+        if discount_type == 'percent':
+            deduction = (current_price * value / 100).quantize(cents, rounding=ROUND_HALF_UP)
+        else:
+            deduction = value.quantize(cents, rounding=ROUND_HALF_UP)
+
+        new_price = current_price - deduction
+
+        if new_price <= 0:
+            return Response({'error': 'Discount cannot reduce the price to zero or below.'}, status=400)
+        if new_price < total_paid:
+            return Response({
+                'error': f'Discount would put the price (₦{new_price:,.2f}) below what the student '
+                         f'has already paid (₦{total_paid:,.2f}).'
+            }, status=400)
+
+        user.discounted_price = new_price
+        user.amount_owed = max(Decimal('0.00'), new_price - total_paid)
+        user.save(update_fields=['discounted_price', 'amount_owed'])
+
+        StudentDiscount.objects.create(
+            user=user,
+            course=user.course,
+            discount_type=discount_type,
+            value=value,
+            amount_deducted=deduction,
+            price_before=current_price,
+            price_after=new_price,
+            note=note,
+            applied_by=request.user,
+        )
+
+    return Response({
+        'success': True,
+        'message': f'Discount of ₦{deduction:,.2f} applied. New price: ₦{new_price:,.2f}.',
+        'course_price': float(course_price),
+        'previous_price': float(current_price),
+        'discounted_price': float(new_price),
+        'discount_amount': float(deduction),
+        'amount_paid': float(total_paid),
+        'amount_owed': float(user.amount_owed),
+    })
+
+
+def get_active_discount(user):
+    """The admin discount currently in force for the student's course, or None."""
+    if not user.course_id or user.discounted_price is None:
+        return None
+    return (
+        StudentDiscount.objects
+        .filter(user=user, course_id=user.course_id, reversed_at__isnull=True)
+        .select_related('applied_by')
+        .first()
+    )
+
+
+def discount_payload(d):
+    applied_by = None
+    if d.applied_by:
+        applied_by = getattr(d.applied_by, 'name', None) or d.applied_by.email
+    return {
+        'id': d.id,
+        'discount_type': d.discount_type,
+        'value': float(d.value),
+        'amount_deducted': float(d.amount_deducted),
+        'price_before': float(d.price_before),
+        'price_after': float(d.price_after),
+        'note': d.note,
+        'applied_by': applied_by,
+        'applied_at': d.created_at.isoformat(),
+    }
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def admin_discount_list(request):
+    """Active admin discounts keyed by student id (feeds the table badges + modal)."""
+    records = (
+        StudentDiscount.objects
+        .filter(reversed_at__isnull=True)
+        .select_related('applied_by', 'user')
+        .order_by('-created_at')
+    )
+    data = {}
+    for d in records:
+        u = d.user
+        # Skip stale records (e.g. student changed course and prices were reset)
+        if u.discounted_price is None or d.course_id != u.course_id:
+            continue
+        data.setdefault(str(d.user_id), discount_payload(d))
+    return Response(data)
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def admin_remove_discount(request):
+    """Undo an admin discount, restoring the price it started from."""
+    user_id = request.data.get('user_id')
+    if not user_id:
+        return Response({'error': 'user_id is required'}, status=400)
+
+    cents = Decimal('0.01')
+
+    with db_transaction.atomic():
+        try:
+            user = CustomUser.objects.select_for_update().get(id=user_id)
+        except CustomUser.DoesNotExist:
+            return Response({'error': 'User not found'}, status=404)
+
+        discount = get_active_discount(user)
+        if not discount:
+            return Response({'error': 'This student has no admin discount to remove.'}, status=404)
+
+        # Only undo if nothing else has touched the price since (e.g. a coupon)
+        current_price = Decimal(str(user.discounted_price)).quantize(cents)
+        if current_price != discount.price_after:
+            return Response({
+                'error': "The student's price has changed since this discount was applied "
+                         "(for example a coupon was used), so it can't be removed automatically."
+            }, status=409)
+
+        course_price = Decimal(str(user.course.price))
+        restored = discount.price_before
+        user.discounted_price = None if restored >= course_price else restored
+        effective_price = user.discounted_price if user.discounted_price is not None else course_price
+
+        total_paid = Transaction.objects.filter(
+            user=user, status='success', course=user.course
+        ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+
+        user.amount_owed = max(Decimal('0.00'), effective_price - total_paid)
+        user.save(update_fields=['discounted_price', 'amount_owed'])
+
+        discount.reversed_at = timezone.now()
+        discount.reversed_by = request.user
+        discount.save(update_fields=['reversed_at', 'reversed_by'])
+
+    return Response({
+        'success': True,
+        'message': f'Discount removed. Price restored to ₦{effective_price:,.2f}.',
+        'discounted_price': float(effective_price),
+        'amount_owed': float(user.amount_owed),
+    })

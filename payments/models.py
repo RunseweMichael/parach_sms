@@ -121,3 +121,32 @@ class Coupon(models.Model):
         elif self.discount_percent:
             return max(0, amount * (1 - self.discount_percent / 100))
         return amount
+
+
+
+
+
+class StudentDiscount(models.Model):
+    TYPE_CHOICES = [('percent', 'Percentage'), ('fixed', 'Fixed amount')]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='discount_history')
+    course = models.ForeignKey('courses.Courses', on_delete=models.SET_NULL, null=True, blank=True)
+    discount_type = models.CharField(max_length=10, choices=TYPE_CHOICES)
+    value = models.DecimalField(max_digits=10, decimal_places=2)            # 10 (%) or 5000 (₦)
+    amount_deducted = models.DecimalField(max_digits=10, decimal_places=2)  # actual ₦ taken off
+    price_before = models.DecimalField(max_digits=10, decimal_places=2)
+    price_after = models.DecimalField(max_digits=10, decimal_places=2)
+    note = models.CharField(max_length=255, blank=True)
+    applied_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='discounts_given')
+    created_at = models.DateTimeField(auto_now_add=True)
+    reversed_at = models.DateTimeField(null=True, blank=True)
+    reversed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='discounts_reversed'
+    )
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.user} - ₦{self.amount_deducted} off ({self.discount_type})"

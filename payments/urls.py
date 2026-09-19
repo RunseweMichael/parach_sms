@@ -12,7 +12,10 @@ router.register(r'coupons', CouponViewSet, basename='coupons')
 
 urlpatterns = [
     path('', include(router.urls)),
-    
+
+    path('admin-discount/', views.admin_apply_discount, name='admin-apply-discount'),
+    path('admin-discount/list/', views.admin_discount_list, name='admin-discount-list'),
+    path('admin-discount/remove/', views.admin_remove_discount, name='admin-remove-discount'),
     path('initialize/', views.initialize_payment, name='initialize_payment'),
     path('verify/<str:reference>/', views.verify_payment, name='verify_payment'),
     path('webhook/', views.paystack_webhook, name='paystack_webhook'),

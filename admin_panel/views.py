@@ -188,29 +188,38 @@ class DashboardViewSet(viewsets.ViewSet):
     def course_stats(self, request):
         """Get statistics for each course"""
         try:
-            courses = Courses.objects.annotate(
-                student_count=Count('customuser', filter=Q(customuser__is_staff=False)),
-                certificate_count=Count('certificate'),
-                total_revenue=Sum('customuser__amount_paid', filter=Q(customuser__is_staff=False))
-            ).values('id', 'course_name', 'student_count', 'certificate_count', 'total_revenue')
-            
-            course_data = [{
-                'course_id': course['id'],
-                'course_name': course['course_name'],
-                'student_count': course['student_count'] or 0,
-                'certificate_count': course['certificate_count'] or 0,
-                'total_revenue': course['total_revenue'] or 0
-            } for course in courses]
-            
+            student_rows = (
+                CustomUser.objects
+                .filter(is_staff=False, course__isnull=False)
+                .values('course_id')
+                .annotate(student_count=Count('id'), total_revenue=Sum('amount_paid'))
+            )
+            cert_rows = (
+                Certificate.objects
+                .values('course_id')
+                .annotate(certificate_count=Count('id'))
+            )
+
+            students_by_course = {r['course_id']: r for r in student_rows}
+            certs_by_course = {r['course_id']: r['certificate_count'] for r in cert_rows}
+
+            course_data = []
+            for course in Courses.objects.values('id', 'course_name'):
+                s = students_by_course.get(course['id'], {})
+                course_data.append({
+                    'course_id': course['id'],
+                    'course_name': course['course_name'],
+                    'student_count': s.get('student_count', 0),
+                    'certificate_count': certs_by_course.get(course['id'], 0),
+                    'total_revenue': s.get('total_revenue') or 0,
+                })
+
             serializer = CourseStatsSerializer(course_data, many=True)
             return Response(serializer.data)
-            
+
         except Exception as e:
-            logger.error(f"Course stats error: {str(e)}")
-            return Response(
-                {'error': str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.exception("Course stats error")
+            return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class AdminActivityViewSet(viewsets.ReadOnlyModelViewSet):

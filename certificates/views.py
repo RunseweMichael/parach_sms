@@ -323,5 +323,109 @@ def verify_certificate(request):
 
 
 
+from io import BytesIO
+import re
+
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+
+from PIL import Image
+
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
+
+from .models import Certificate
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def download_certificate_pdf(request, certificate_id):
+    certificate = get_object_or_404(
+        Certificate.objects.select_related("student"),
+        pk=certificate_id,
+    )
+
+    # Students can only download their own certificates.
+    if (
+        certificate.student_id != request.user.pk
+        and not request.user.is_staff
+    ):
+        return Response(
+            {"detail": "You do not have permission to download this certificate."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    if not certificate.is_approved or certificate.is_obsolete:
+        return Response(
+            {"detail": "This certificate is not available for download."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if not certificate.certificate_file:
+        return Response(
+            {"detail": "No certificate image is available."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    try:
+        # Read the image using Django's configured file storage.
+        with certificate.certificate_file.open("rb") as image_file:
+            with Image.open(image_file) as source_image:
+                # Use a white background for transparent PNG images.
+                rgba_image = source_image.convert("RGBA")
+                background = Image.new(
+                    "RGB",
+                    rgba_image.size,
+                    (255, 255, 255),
+                )
+                background.paste(rgba_image, mask=rgba_image.getchannel("A"))
+
+                pdf_buffer = BytesIO()
+                background.save(
+                    pdf_buffer,
+                    format="PDF",
+                    resolution=150.0,
+                )
+
+        pdf_buffer.seek(0)
+
+        filename = re.sub(
+            r"[^A-Za-z0-9_-]+",
+            "_",
+            certificate.certificate_number or f"certificate_{certificate.pk}",
+        )
+
+        response = HttpResponse(
+            pdf_buffer.getvalue(),
+            content_type="application/pdf",
+        )
+        response["Content-Disposition"] = (
+            f'attachment; filename="{filename}.pdf"'
+        )
+        response["Content-Length"] = str(len(response.content))
+
+        return response
+
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Failed to generate PDF for certificate %s",
+            certificate.pk,
+        )
+
+        return Response(
+            {"detail": "The certificate PDF could not be generated."},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+
+
+
+
+
 
 

@@ -183,13 +183,26 @@ def generate_receipt_pdf(transaction):
     discount = Decimal(str(metadata.get("discount_applied", 0)))
     coupon = metadata.get("coupon_code")
 
+    # Pick the best available payment date
+    payment_date = (
+        getattr(transaction, "paid_at", None)
+        or getattr(transaction, "created_at", None)
+        or timezone.now()
+    )
+
+    # Convert to local time (Africa/Lagos) if it's timezone-aware
+    if timezone.is_aware(payment_date):
+        payment_date = timezone.localtime(payment_date)
+
+    formatted_date = payment_date.strftime("%d %B %Y, %I:%M %p")  # e.g. 04 December 2026, 02:35 PM
+
     data = [
         ["Student Name:", getattr(transaction.user, "name", "N/A")],
         ["Course:", getattr(getattr(transaction.user, "course", None), "course_name", "N/A")],
         ["Transaction Reference:", transaction.reference],
         ["Amount Paid:", f"₦{Decimal(transaction.amount):,.2f}"],
         ["Payment Status:", str(transaction.status).title()],
-        
+        ["Payment Date:", formatted_date],
     ]
 
     if discount > 0:
@@ -218,8 +231,7 @@ def generate_receipt_pdf(transaction):
     # Thank You Note
     # -----------------------------
     elements.append(Paragraph(
-        "We sincerely thank you for your commitment to learning with Parach ICT Academy. "
-        "Your investment in your education helps us continue to provide top-quality digital training across Africa.",
+        "All payments are non-refundable. Terms and conditions apply.",
         label_style
     ))
     elements.append(Spacer(1, 15))

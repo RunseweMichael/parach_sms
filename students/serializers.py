@@ -54,7 +54,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             "id", "username", "email", "name", "gender", "birth_date",
             "phone_number", "address", "consent", "registration_date",
             "amount_paid", "amount_owed", "next_due_date", "is_active",
-            "course", "certificates", "password", "course_name","center",
+            "course", "certificates", "password", "course_name","center", "alternative_phone_number"
         ]
         extra_kwargs = {"username": {"required": False, "allow_blank": True}}
 
@@ -69,6 +69,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             phone_number=validated_data.get('phone_number'),
             center=validated_data.get('center'),
             address=validated_data.get('address'),
+            alternative_phone_number=validated_data.get('alternative_phone_number'),
             consent=validated_data.get('consent', False),
         )
         user.set_password(validated_data['password'])
@@ -127,6 +128,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'gender',
             'consent',
             'phone_number',
+            'alternative_phone_number',
             'address',
             'birth_date',
             'course',
@@ -200,6 +202,7 @@ class UserProfileDetailSerializer(serializers.ModelSerializer):
             'name',
             'gender',
             'phone_number',
+            'alternative_phone_number',
             'address',
             'birth_date',
             'course',

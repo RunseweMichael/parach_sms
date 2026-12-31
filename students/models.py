@@ -52,6 +52,7 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     gender = models.CharField(max_length=20, choices=GENDER_CHOICES, blank=True, null=True)
     course = models.ForeignKey('courses.Courses', on_delete=models.SET_NULL, null=True, blank=True)
     birth_date = models.DateField(blank=True, null=True)
+    profile_image = models.ImageField(upload_to="students/", blank=True, null=True)
     phone_number = models.CharField(max_length=20, blank=True, null=True)
     alternative_phone_number = models.CharField(max_length=20, blank=True, null=True)
     address = models.TextField(blank=True, null=True)

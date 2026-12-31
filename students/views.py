@@ -130,6 +130,11 @@ class UserViewSet(viewsets.ModelViewSet):
         return Response(response_data, status=status.HTTP_200_OK)
 
     def create(self, request, *args, **kwargs):
+        if "profile_image" not in request.FILES:
+            return Response(
+                {"profile_image": ["A profile photo is required."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         serializer = UserRegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
@@ -333,12 +338,12 @@ class UserProfileView(APIView):
     authentication_classes = [TokenAuthentication]
 
     def get(self, request):
-        serializer = UserProfileSerializer(request.user)
+        serializer = UserProfileSerializer(request.user, context={'request': request})
         return Response(serializer.data)
 
     def put(self, request):
         """Allow authenticated users to update their own profile"""
-        serializer = UserProfileSerializer(request.user, data=request.data, partial=True)
+        serializer = UserProfileSerializer(request.user, context={'request': request}, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data, status=status.HTTP_200_OK)
@@ -509,9 +514,19 @@ class AdminAddStudentView(APIView):
     def post(self, request):
         data = request.data.copy()
 
+        # Multipart (photo upload) makes QueryDict.pop() return a list,
+        # and boolean fields arrive as the strings "true"/"false".
+        # pop_one unwraps both so the logic below works for JSON and
+        # multipart requests alike.
+        def pop_one(key, default=None):
+            value = data.pop(key, default)
+            if isinstance(value, list):
+                return value[-1] if value else default
+            return value
+
         # Pull out legacy fields before passing to serializer
-        legacy_registration_date = data.pop('registration_date', None)
-        is_legacy = data.pop('is_legacy_student', False)
+        legacy_registration_date = pop_one('registration_date')
+        is_legacy = str(pop_one('is_legacy_student', False)).lower() in ('true', '1', 'yes')
 
         password = ''.join(
             random.choices(string.ascii_letters + string.digits, k=8)
@@ -587,11 +602,11 @@ class AdminAddStudentView(APIView):
         <div style="font-family: Arial, sans-serif; background:#f4f6f8; padding:30px;">
           <div style="max-width:600px; margin:auto; background:#ffffff;
                       padding:30px; border-radius:8px;">
-            
+
             <h2 style="color:#333;">
               Welcome, {student.name or 'Student'} 🎉
             </h2>
-            
+
             <p style="font-size:15px; color:#555;">
               Your student account has been successfully created on our learning platform.
             </p>

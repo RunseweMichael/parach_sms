@@ -8,6 +8,8 @@ from courses.serializers import CourseSerializer
 from django.contrib.auth import authenticate
 User = get_user_model()
 from django.utils import timezone
+from django.core.files.uploadedfile import InMemoryUploadedFile
+from .photo_utils import process_profile_photo, PhotoValidationError
 
 
 
@@ -36,10 +38,27 @@ class VerifyOTPSerializer(serializers.Serializer):
         return value
 
 
+class ProfileImageValidationMixin:
+    def validate_profile_image(self, value):
+        if value is None or isinstance(value, str):
+            # JSON update echoing the existing URL — keep current photo
+            if self.instance:
+                return getattr(self.instance, "profile_image", None)
+            return None
+        try:
+            buffer, filename, size = process_profile_photo(value)
+        except PhotoValidationError as e:
+            raise serializers.ValidationError(str(e))
+        return InMemoryUploadedFile(
+            buffer, "profile_image", filename, "image/jpeg", size, None
+        )
+
+
+
 # -------------------------------
 # USER REGISTRATION SERIALIZER
 # -------------------------------
-class UserRegistrationSerializer(serializers.ModelSerializer):
+class UserRegistrationSerializer(ProfileImageValidationMixin,serializers.ModelSerializer):
     course = serializers.PrimaryKeyRelatedField(queryset=Courses.objects.all(), required=True)
     certificates = CertificateSerializer(many=True, read_only=True)
     amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2, coerce_to_string=False, read_only=True)
@@ -53,7 +72,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         fields = [
             "id", "username", "email", "name", "gender", "birth_date",
             "phone_number", "address", "consent", "registration_date",
-            "amount_paid", "amount_owed", "next_due_date", "is_active",
+            "amount_paid", "amount_owed", "next_due_date", "is_active","profile_image",
             "course", "certificates", "password", "course_name","center", "alternative_phone_number"
         ]
         extra_kwargs = {"username": {"required": False, "allow_blank": True}}
@@ -71,6 +90,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             address=validated_data.get('address'),
             alternative_phone_number=validated_data.get('alternative_phone_number'),
             consent=validated_data.get('consent', False),
+            profile_image=validated_data.get('profile_image'),
         )
         user.set_password(validated_data['password'])
         user.save()
@@ -90,7 +110,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 # -------------------------------
 # USER PROFILE SERIALIZER
 # -------------------------------
-class UserProfileSerializer(serializers.ModelSerializer):
+class UserProfileSerializer(ProfileImageValidationMixin,serializers.ModelSerializer):
     """Serializer for user management including staff roles"""
     certificates = CertificateSerializer(many=True, read_only=True)
     
@@ -101,7 +121,6 @@ class UserProfileSerializer(serializers.ModelSerializer):
     course_id = serializers.PrimaryKeyRelatedField(
         source="course",
         queryset=Courses.objects.all(),
-        write_only=True,
         required=False,
         allow_null=True
     )
@@ -147,6 +166,8 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'certificates',
             "has_used_coupon",
             'is_assistant',
+            'profile_image',
+            'is_legacy_student',
         ]
         read_only_fields = [
             'id',
@@ -215,6 +236,7 @@ class UserProfileDetailSerializer(serializers.ModelSerializer):
             'is_superadmin',
             'registration_date',
             'is_assistant',
+            'profile_image',
         ]
         read_only_fields = ['id', 'registration_date']
 
